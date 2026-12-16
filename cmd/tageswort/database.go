@@ -1,0 +1,117 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+
+	"github.com/jackc/pgx/v5"
+)
+
+func resolveAudience(ctx context.Context, db *pgx.Conn, settings audience) (audience, error) {
+	var resolved audience
+	resolved.Language = settings.Language
+	err := db.QueryRow(ctx, `
+		SELECT id, coalesce(country, ''), tradition
+		FROM verse.calendar_profiles
+		WHERE (($1 = '' AND is_default) OR id = $1)
+		  AND ($2 = '' OR country = $2)
+		  AND ($3 = '' OR tradition = $3)
+	`, settings.Calendar, settings.Country, settings.Tradition).Scan(&resolved.Calendar, &resolved.Country, &resolved.Tradition)
+	if errors.Is(err, pgx.ErrNoRows) {
+		if settings.Calendar != "" {
+			return resolved, fmt.Errorf("calendar %s is unknown or does not match the requested country and tradition", settings.Calendar)
+		}
+		return resolved, fmt.Errorf("no default calendar for country %s and tradition %s", settings.Country, settings.Tradition)
+	}
+	if err != nil {
+		return resolved, fmt.Errorf("resolve calendar profile: %w", err)
+	}
+	return resolved, nil
+}
+
+func readLiturgy(ctx context.Context, db *pgx.Conn, date, calendar string) (liturgy, error) {
+	var day liturgy
+	err := db.QueryRow(ctx, `
+		SELECT coalesce(day.season, ''), coalesce(day.sunday_cycle, ''), coalesce(day.weekday_cycle, ''),
+		       day.events, source.scope, source.review_url
+		FROM verse.calendar_days day
+		JOIN verse.calendar_sources source USING (profile, civil_year)
+		WHERE day.profile = $1 AND day.civil_date = $2::text::date
+	`, calendar, date).Scan(&day.Season, &day.SundayCycle, &day.WeekdayCycle, &day.Events, &day.Coverage, &day.Source)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return day, fmt.Errorf("calendar %s has no data for %s", calendar, date)
+	}
+	if err != nil {
+		return day, fmt.Errorf("read liturgy: %w", err)
+	}
+	return day, nil
+}
+
+func readCandidates(ctx context.Context, db *pgx.Conn, date string, settings audience) ([]candidate, error) {
+	rows, err := db.Query(ctx, `
+		SELECT bible.edition_id, bible.book, bible.chapter, bible.verse, bible.text,
+		       array_agg(tag.theme ORDER BY tag.theme)
+		FROM verse.bible_verses bible
+		JOIN verse.bible_editions edition ON edition.id = bible.edition_id
+		JOIN verse.verse_themes tag USING (edition_id, book, chapter, verse)
+		WHERE edition.language = $1 AND bible.text IS NOT NULL AND trim(tag.theme) <> ''
+		  AND EXISTS (
+		    SELECT 1 FROM verse.calendar_bible_editions approved
+		    WHERE approved.edition_id = bible.edition_id AND approved.profile = $3
+		  )
+		GROUP BY bible.edition_id, bible.book, bible.chapter, bible.verse
+		ORDER BY md5(concat_ws('|', $2::text, $3::text, bible.edition_id, bible.book, bible.chapter, bible.verse)),
+		         bible.edition_id, bible.book, bible.chapter, bible.verse
+		LIMIT 24
+	`, settings.Language, date, settings.Calendar)
+	if err != nil {
+		return nil, fmt.Errorf("read candidate verses: %w", err)
+	}
+	defer rows.Close()
+
+	var pool []candidate
+	for rows.Next() {
+		var verse candidate
+		err := rows.Scan(&verse.EditionID, &verse.Book, &verse.Chapter, &verse.Verse, &verse.Text, &verse.Themes)
+		if err != nil {
+			return nil, fmt.Errorf("decode candidate verse: %w", err)
+		}
+		verse.ID = fmt.Sprintf("%s/%s/%d/%d", verse.EditionID, verse.Book, verse.Chapter, verse.Verse)
+		verse.Reference = formatReference(verse.Book, verse.Chapter, verse.Verse)
+		pool = append(pool, verse)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("read candidate verses: %w", err)
+	}
+	return pool, nil
+}
+
+func readReflection(ctx context.Context, db *pgx.Conn, date string, settings audience) (reflection, error) {
+	var result reflection
+	err := db.QueryRow(ctx, `
+		SELECT saved.edition_id, saved.book, saved.chapter, saved.verse, saved.verse_text, edition.title, saved.why
+		FROM verse.daily_reflections saved
+		JOIN verse.bible_editions edition ON edition.id = saved.edition_id
+		WHERE saved.profile = $1 AND saved.civil_date = $2::text::date AND saved.language = $3
+	`, settings.Calendar, date, settings.Language).Scan(&result.EditionID, &result.Book, &result.Chapter,
+		&result.Verse, &result.Text, &result.Translation, &result.Why)
+	if err != nil {
+		return result, fmt.Errorf("read saved reflection: %w", err)
+	}
+	result.Reference = formatReference(result.Book, result.Chapter, result.Verse)
+	return result, nil
+}
+
+func saveReflection(ctx context.Context, db *pgx.Conn, date string, settings audience, verse editionVerse, why string) error {
+	_, err := db.Exec(ctx, `
+		INSERT INTO verse.daily_reflections
+		    (profile, civil_date, language, edition_id, book, chapter, verse, verse_text, why)
+		VALUES ($1, $2::text::date, $3, $4, $5, $6, $7, $8, $9)
+		ON CONFLICT (profile, civil_date, language) DO NOTHING
+	`, settings.Calendar, date, settings.Language, verse.EditionID, verse.Book, verse.Chapter, verse.Verse, verse.Text, why)
+	if err != nil {
+		return fmt.Errorf("save reflection: %w", err)
+	}
+	return nil
+}
