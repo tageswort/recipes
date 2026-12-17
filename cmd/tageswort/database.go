@@ -75,12 +75,19 @@ func readLiturgy(ctx context.Context, db *pgx.Conn, date, calendar string) (litu
 
 func readCandidates(ctx context.Context, db *pgx.Conn, date string, settings audience, weights map[string]float64) ([]candidate, error) {
 	rows, err := db.Query(ctx, `
-		SELECT bible.edition_id, bible.book, bible.chapter, bible.verse, bible.text, edition.title,
+		SELECT bible.edition_id, bible.book, bible.chapter, bible.verse, coalesce(tag.last_verse, 0), (
+		         SELECT string_agg(part.text, ' ' ORDER BY part.verse)
+		         FROM verse.bible_verses part
+		         WHERE part.edition_id = bible.edition_id AND part.book = bible.book AND part.chapter = bible.chapter
+		           AND part.verse BETWEEN bible.verse AND coalesce(tag.last_verse, bible.verse)
+		       ), edition.title,
 		       array_agg(tag.theme ORDER BY tag.theme),
 		       EXISTS (
 		         SELECT 1 FROM verse.daily_reflections used
 		         WHERE used.profile = $3 AND used.language = $1 AND used.edition_id = bible.edition_id
-		           AND used.book = bible.book AND used.chapter = bible.chapter AND used.verse = bible.verse
+		           AND used.book = bible.book AND used.chapter = bible.chapter
+		           AND used.verse <= coalesce(tag.last_verse, bible.verse)
+		           AND coalesce(used.last_verse, used.verse) >= bible.verse
 		           AND used.civil_date BETWEEN $2::text::date - 14 AND $2::text::date + 14
 		       )
 		FROM verse.bible_verses bible
@@ -91,10 +98,10 @@ func readCandidates(ctx context.Context, db *pgx.Conn, date string, settings aud
 		    SELECT 1 FROM verse.calendar_bible_editions approved
 		    WHERE approved.edition_id = bible.edition_id AND approved.profile = $3
 		  )
-		GROUP BY bible.edition_id, bible.book, bible.chapter, bible.verse, edition.title
+		GROUP BY bible.edition_id, bible.book, bible.chapter, bible.verse, tag.last_verse, edition.title
 		ORDER BY max(coalesce(($4::jsonb ->> tag.theme)::double precision, 0)) DESC,
 		         md5(concat_ws('|', $2::text, $3::text, bible.edition_id, bible.book, bible.chapter, bible.verse)),
-		         bible.edition_id, bible.book, bible.chapter, bible.verse
+		         bible.edition_id, bible.book, bible.chapter, bible.verse, tag.last_verse
 		LIMIT 24
 	`, settings.Language, date, settings.Calendar, weights)
 	if err != nil {
@@ -105,12 +112,15 @@ func readCandidates(ctx context.Context, db *pgx.Conn, date string, settings aud
 	var pool []candidate
 	for rows.Next() {
 		var verse candidate
-		err := rows.Scan(&verse.EditionID, &verse.Book, &verse.Chapter, &verse.Verse, &verse.Text, &verse.Translation, &verse.Themes, &verse.Recent)
+		err := rows.Scan(&verse.EditionID, &verse.Book, &verse.Chapter, &verse.Verse, &verse.LastVerse, &verse.Text, &verse.Translation, &verse.Themes, &verse.Recent)
 		if err != nil {
 			return nil, fmt.Errorf("decode candidate verse: %w", err)
 		}
 		verse.ID = fmt.Sprintf("%s/%s/%d/%d", verse.EditionID, verse.Book, verse.Chapter, verse.Verse)
-		verse.Reference = formatReference(verse.Book, verse.Chapter, verse.Verse)
+		if verse.LastVerse != 0 {
+			verse.ID += fmt.Sprintf("-%d", verse.LastVerse)
+		}
+		verse.Reference = formatReference(verse.editionVerse)
 		pool = append(pool, verse)
 	}
 	if err := rows.Err(); err != nil {
@@ -122,26 +132,26 @@ func readCandidates(ctx context.Context, db *pgx.Conn, date string, settings aud
 func readReflection(ctx context.Context, db *pgx.Conn, date string, settings audience) (reflection, error) {
 	var result reflection
 	err := db.QueryRow(ctx, `
-		SELECT saved.edition_id, saved.book, saved.chapter, saved.verse, saved.verse_text, edition.title, saved.why
+		SELECT saved.edition_id, saved.book, saved.chapter, saved.verse, coalesce(saved.last_verse, 0), saved.verse_text, edition.title, saved.why
 		FROM verse.daily_reflections saved
 		JOIN verse.bible_editions edition ON edition.id = saved.edition_id
 		WHERE saved.profile = $1 AND saved.civil_date = $2::text::date AND saved.language = $3
 	`, settings.Calendar, date, settings.Language).Scan(&result.EditionID, &result.Book, &result.Chapter,
-		&result.Verse, &result.Text, &result.Translation, &result.Why)
+		&result.Verse, &result.LastVerse, &result.Text, &result.Translation, &result.Why)
 	if err != nil {
 		return result, fmt.Errorf("read saved reflection: %w", err)
 	}
-	result.Reference = formatReference(result.Book, result.Chapter, result.Verse)
+	result.Reference = formatReference(result.editionVerse)
 	return result, nil
 }
 
 func saveReflection(ctx context.Context, db *pgx.Conn, date string, settings audience, verse editionVerse, why string) error {
 	_, err := db.Exec(ctx, `
 		INSERT INTO verse.daily_reflections
-		    (profile, civil_date, language, edition_id, book, chapter, verse, verse_text, why)
-		VALUES ($1, $2::text::date, $3, $4, $5, $6, $7, $8, $9)
+		    (profile, civil_date, language, edition_id, book, chapter, verse, verse_text, why, last_verse)
+		VALUES ($1, $2::text::date, $3, $4, $5, $6, $7, $8, $9, nullif($10, 0))
 		ON CONFLICT (profile, civil_date, language) DO NOTHING
-	`, settings.Calendar, date, settings.Language, verse.EditionID, verse.Book, verse.Chapter, verse.Verse, verse.Text, why)
+	`, settings.Calendar, date, settings.Language, verse.EditionID, verse.Book, verse.Chapter, verse.Verse, verse.Text, why, verse.LastVerse)
 	if err != nil {
 		return fmt.Errorf("save reflection: %w", err)
 	}

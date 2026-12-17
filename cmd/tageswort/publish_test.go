@@ -1,10 +1,13 @@
 package main
 
 import (
+	"encoding/csv"
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
+	"strconv"
 	"testing"
 )
 
@@ -100,6 +103,43 @@ func TestSelectionSchemaPairsThemesWithTheirVerse(t *testing.T) {
 	for i, choice := range schema.AnyOf {
 		if choice.Properties.CandidateID.Const != pool[i].ID || !slices.Equal(choice.Properties.Theme.Enum, pool[i].Themes) {
 			t.Errorf("choice %d is %+v", i, choice)
+		}
+	}
+}
+
+func TestFormatReference(t *testing.T) {
+	for expected, passage := range map[string]editionVerse{
+		"Isaiah 9:2":           {Book: "ISA", Chapter: 9, Verse: 2},
+		"1 Corinthians 13:4-7": {Book: "1CO", Chapter: 13, Verse: 4, LastVerse: 7},
+	} {
+		if got := formatReference(passage); got != expected {
+			t.Errorf("got %s, expected %s", got, expected)
+		}
+	}
+}
+
+// Bible verses can end in the middle of a sentence. The list joins those into one passage.
+func TestThemeListHasCompleteSentences(t *testing.T) {
+	file, err := os.Open("../../themes/en.csv")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	rows, err := csv.NewReader(file).ReadAll()
+	if err != nil {
+		t.Fatal(err)
+	}
+	complete := regexp.MustCompile(`^[“‘]?[A-Z].*[.!?][”’\x{00A0}]*$`)
+	for _, row := range rows[1:] {
+		number := func(column int) int {
+			value, _ := strconv.Atoi(row[column])
+			return value
+		}
+		if reference := formatReference(editionVerse{Book: row[5], Chapter: number(6), Verse: number(7), LastVerse: number(8)}); row[1] != reference {
+			t.Errorf("the row for %s points to %s", row[1], reference)
+		}
+		if !complete.MatchString(row[3]) {
+			t.Errorf("%s isn't a complete sentence: %s", row[1], row[3])
 		}
 	}
 }

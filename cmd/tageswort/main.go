@@ -22,11 +22,13 @@ type audience struct {
 	Language  string `json:"language"`
 }
 
+// editionVerse is a passage of one or more verses in a chapter.
 type editionVerse struct {
 	EditionID string `json:"-"`
 	Book      string `json:"book"`
 	Chapter   int    `json:"chapter"`
 	Verse     int    `json:"verse"`
+	LastVerse int    `json:"last_verse,omitempty"`
 	Reference string `json:"reference"`
 	Text      string `json:"text"`
 }

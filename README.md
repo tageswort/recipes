@@ -27,7 +27,9 @@ The saved reflection for a date, calendar, and language wins on reruns. Standard
 psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f themes/import.sql
 ```
 
-Run the import again after changing the file. A row that is no longer approved leaves the verse pool.
+Run the import again after changing the file. It replaces the verse pool of the Bible edition, so a row that is no longer approved leaves it.
+
+A Bible verse can stop in the middle of a sentence. `last_verse` extends the passage to a later verse of the chapter, as in Isaiah 40:30-31. The import stops if the text in the file differs from the Bible edition.
 
 ## Publish for the website
 

@@ -22,10 +22,14 @@ var bookNames = map[string]string{
 	"JUD": "Jude", "REV": "Revelation",
 }
 
-func formatReference(book string, chapter, verse int) string {
-	name := bookNames[book]
+func formatReference(passage editionVerse) string {
+	name := bookNames[passage.Book]
 	if name == "" {
-		name = book
+		name = passage.Book
 	}
-	return fmt.Sprintf("%s %d:%d", name, chapter, verse)
+	reference := fmt.Sprintf("%s %d:%d", name, passage.Chapter, passage.Verse)
+	if passage.LastVerse != 0 {
+		reference += fmt.Sprintf("-%d", passage.LastVerse)
+	}
+	return reference
 }
