@@ -30,6 +30,31 @@ func resolveAudience(ctx context.Context, db *pgx.Conn, settings audience) (audi
 	return resolved, nil
 }
 
+// readAudiences lists the calendars that have a Bible edition approved in the language.
+func readAudiences(ctx context.Context, db *pgx.Conn, language string) ([]audience, error) {
+	rows, err := db.Query(ctx, `
+		SELECT profile.id, coalesce(profile.country, ''), profile.tradition, $1::text
+		FROM verse.calendar_profiles profile
+		WHERE EXISTS (
+		  SELECT 1 FROM verse.calendar_bible_editions approved
+		  JOIN verse.bible_editions edition ON edition.id = approved.edition_id
+		  WHERE approved.profile = profile.id AND edition.language = $1
+		)
+		ORDER BY profile.id
+	`, language)
+	if err != nil {
+		return nil, fmt.Errorf("read calendar profiles: %w", err)
+	}
+	audiences, err := pgx.CollectRows(rows, pgx.RowToStructByPos[audience])
+	if err != nil {
+		return nil, fmt.Errorf("read calendar profiles: %w", err)
+	}
+	if len(audiences) == 0 {
+		return nil, fmt.Errorf("no calendar has an approved Bible edition for language %s", language)
+	}
+	return audiences, nil
+}
+
 func readLiturgy(ctx context.Context, db *pgx.Conn, date, calendar string) (liturgy, error) {
 	var day liturgy
 	err := db.QueryRow(ctx, `
@@ -48,10 +73,16 @@ func readLiturgy(ctx context.Context, db *pgx.Conn, date, calendar string) (litu
 	return day, nil
 }
 
-func readCandidates(ctx context.Context, db *pgx.Conn, date string, settings audience) ([]candidate, error) {
+func readCandidates(ctx context.Context, db *pgx.Conn, date string, settings audience, weights map[string]float64) ([]candidate, error) {
 	rows, err := db.Query(ctx, `
-		SELECT bible.edition_id, bible.book, bible.chapter, bible.verse, bible.text,
-		       array_agg(tag.theme ORDER BY tag.theme)
+		SELECT bible.edition_id, bible.book, bible.chapter, bible.verse, bible.text, edition.title,
+		       array_agg(tag.theme ORDER BY tag.theme),
+		       EXISTS (
+		         SELECT 1 FROM verse.daily_reflections used
+		         WHERE used.profile = $3 AND used.language = $1 AND used.edition_id = bible.edition_id
+		           AND used.book = bible.book AND used.chapter = bible.chapter AND used.verse = bible.verse
+		           AND used.civil_date BETWEEN $2::text::date - 14 AND $2::text::date + 14
+		       )
 		FROM verse.bible_verses bible
 		JOIN verse.bible_editions edition ON edition.id = bible.edition_id
 		JOIN verse.verse_themes tag USING (edition_id, book, chapter, verse)
@@ -60,11 +91,12 @@ func readCandidates(ctx context.Context, db *pgx.Conn, date string, settings aud
 		    SELECT 1 FROM verse.calendar_bible_editions approved
 		    WHERE approved.edition_id = bible.edition_id AND approved.profile = $3
 		  )
-		GROUP BY bible.edition_id, bible.book, bible.chapter, bible.verse
-		ORDER BY md5(concat_ws('|', $2::text, $3::text, bible.edition_id, bible.book, bible.chapter, bible.verse)),
+		GROUP BY bible.edition_id, bible.book, bible.chapter, bible.verse, edition.title
+		ORDER BY max(coalesce(($4::jsonb ->> tag.theme)::double precision, 0)) DESC,
+		         md5(concat_ws('|', $2::text, $3::text, bible.edition_id, bible.book, bible.chapter, bible.verse)),
 		         bible.edition_id, bible.book, bible.chapter, bible.verse
 		LIMIT 24
-	`, settings.Language, date, settings.Calendar)
+	`, settings.Language, date, settings.Calendar, weights)
 	if err != nil {
 		return nil, fmt.Errorf("read candidate verses: %w", err)
 	}
@@ -73,7 +105,7 @@ func readCandidates(ctx context.Context, db *pgx.Conn, date string, settings aud
 	var pool []candidate
 	for rows.Next() {
 		var verse candidate
-		err := rows.Scan(&verse.EditionID, &verse.Book, &verse.Chapter, &verse.Verse, &verse.Text, &verse.Themes)
+		err := rows.Scan(&verse.EditionID, &verse.Book, &verse.Chapter, &verse.Verse, &verse.Text, &verse.Translation, &verse.Themes, &verse.Recent)
 		if err != nil {
 			return nil, fmt.Errorf("decode candidate verse: %w", err)
 		}

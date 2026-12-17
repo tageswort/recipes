@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Three runs a day, so a run that failed while the model was offline is made up for. -->
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.tageswort.daily-reflection</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>/Users/juni/proj/tageswort/tageswort-recipes/publish-daily.sh</string>
+    </array>
+    <key>StartCalendarInterval</key>
+    <array>
+        <dict><key>Hour</key><integer>0</integer><key>Minute</key><integer>10</integer></dict>
+        <dict><key>Hour</key><integer>8</integer><key>Minute</key><integer>10</integer></dict>
+        <dict><key>Hour</key><integer>16</integer><key>Minute</key><integer>10</integer></dict>
+    </array>
+    <key>StandardOutPath</key>
+    <string>/Users/juni/Library/Application Support/Tageswort/reflection.out.log</string>
+    <key>StandardErrorPath</key>
+    <string>/Users/juni/Library/Application Support/Tageswort/reflection.err.log</string>
+</dict>
+</plist>

@@ -33,8 +33,11 @@ type editionVerse struct {
 
 type candidate struct {
 	editionVerse
-	ID     string   `json:"id"`
-	Themes []string `json:"themes"`
+	ID          string   `json:"id"`
+	Themes      []string `json:"themes"`
+	Translation string   `json:"-"`
+	// Recent marks a verse this calendar already published within two weeks of the date.
+	Recent bool `json:"-"`
 }
 
 type liturgy struct {
@@ -52,11 +55,19 @@ type reflection struct {
 	Why         string `json:"why"`
 }
 
-type publication struct {
+type serviceDay struct {
 	Date string `json:"date"`
 	audience
-	Liturgy    liturgy    `json:"liturgy"`
+	Liturgy liturgy `json:"liturgy"`
+}
+
+type publication struct {
+	serviceDay
 	Reflection reflection `json:"reflection"`
+}
+
+type recipeFiles struct {
+	news, weights string
 }
 
 func main() {
@@ -66,16 +77,26 @@ func main() {
 	flag.StringVar(&settings.Country, "country", "", "two-letter country code (default NZ)")
 	flag.StringVar(&settings.Tradition, "tradition", "", "Christian tradition (default roman-catholic)")
 	flag.StringVar(&settings.Language, "language", "en", "reflection language")
-	newsFile := flag.String("news", "", "private file containing a JSON array of news summaries")
+	var files recipeFiles
+	flag.StringVar(&files.news, "news", "", "private file containing a JSON array of news summaries")
+	flag.StringVar(&files.weights, "theme-weights", "", "private JSON object mapping approved themes to weights")
+	plan := flag.Bool("plan", false, "suggest several themes for planning a service")
+	var target publishTarget
+	flag.StringVar(&target.dir, "publish", "", "write reflections for the website below this directory")
+	flag.IntVar(&target.days, "days", 1, "with -publish, the number of days starting at -date")
+	flag.BoolVar(&target.allCalendars, "all-calendars", false, "with -publish, every calendar with a Bible edition in the language")
 	flag.Parse()
 	log.SetFlags(0)
 
-	if err := run(*date, settings, *newsFile); err != nil {
+	if err := run(*date, settings, files, *plan, target); err != nil {
 		log.Fatal(err)
 	}
 }
 
-func run(date string, settings audience, newsFile string) error {
+func run(date string, settings audience, files recipeFiles, plan bool, target publishTarget) error {
+	if err := target.validate(plan); err != nil {
+		return err
+	}
 	if _, err := time.Parse(time.DateOnly, date); err != nil {
 		return fmt.Errorf("give -date as YYYY-MM-DD")
 	}
@@ -108,61 +129,79 @@ func run(date string, settings audience, newsFile string) error {
 	}
 	defer db.Close(context.Background())
 
+	if target.allCalendars {
+		audiences, err := readAudiences(ctx, db, settings.Language)
+		if err != nil {
+			return err
+		}
+		return publishReflections(db, date, audiences, files, target)
+	}
 	settings, err = resolveAudience(ctx, db, settings)
 	if err != nil {
 		return err
 	}
-	day, err := readLiturgy(ctx, db, date, settings.Calendar)
-	if err != nil {
-		return err
+	if target.dir != "" {
+		return publishReflections(db, date, []audience{settings}, files, target)
 	}
-	pick, err := readReflection(ctx, db, date, settings)
-	if errors.Is(err, pgx.ErrNoRows) {
-		pick, err = chooseReflection(ctx, db, date, settings, day, newsFile)
-	}
-	if err != nil {
-		return err
-	}
-
-	result := publication{Date: date, audience: settings, Liturgy: day, Reflection: pick}
 	encoder := json.NewEncoder(os.Stdout)
 	encoder.SetIndent("", "  ")
+	if plan {
+		day, err := readLiturgy(ctx, db, date, settings.Calendar)
+		if err != nil {
+			return err
+		}
+		service := serviceDay{Date: date, audience: settings, Liturgy: day}
+		options, err := planService(ctx, db, service, files)
+		if err != nil {
+			return err
+		}
+		return encoder.Encode(servicePlan{serviceDay: service, Alternatives: options})
+	}
+	result, err := reflectionFor(ctx, db, date, settings, files)
+	if err != nil {
+		return err
+	}
 	return encoder.Encode(result)
 }
 
-func chooseReflection(ctx context.Context, db *pgx.Conn, date string, settings audience, day liturgy, newsFile string) (reflection, error) {
-	pool, err := readCandidates(ctx, db, date, settings)
+// reflectionFor returns the saved reflection for a date, or chooses and saves one.
+func reflectionFor(ctx context.Context, db *pgx.Conn, date string, settings audience, files recipeFiles) (publication, error) {
+	day, err := readLiturgy(ctx, db, date, settings.Calendar)
+	if err != nil {
+		return publication{}, err
+	}
+	service := serviceDay{Date: date, audience: settings, Liturgy: day}
+	pick, err := readReflection(ctx, db, date, settings)
+	if errors.Is(err, pgx.ErrNoRows) {
+		pick, err = chooseReflection(ctx, db, service, files)
+	}
+	if err != nil {
+		return publication{}, err
+	}
+	return publication{serviceDay: service, Reflection: pick}, nil
+}
+
+func chooseReflection(ctx context.Context, db *pgx.Conn, service serviceDay, files recipeFiles) (reflection, error) {
+	input, err := modelInputs(ctx, db, service, files)
 	if err != nil {
 		return reflection{}, err
 	}
-	if len(pool) == 0 {
-		return reflection{}, fmt.Errorf("calendar %s has no approved tagged verses for language %s", settings.Calendar, settings.Language)
-	}
-	var news []string
-	if newsFile != "" {
-		content, err := os.ReadFile(newsFile)
-		if err != nil {
-			return reflection{}, fmt.Errorf("read private news input: %w", err)
-		}
-		if err := json.Unmarshal(content, &news); err != nil {
-			return reflection{}, fmt.Errorf("news input must be a JSON array of strings")
-		}
-	}
-	selected, err := askQwen(ctx, date, settings, day, news, pool)
-	if err != nil {
+	input.Candidates = preferFresh(input.Candidates)
+	var selected selection
+	if err := completeQwen(ctx, selectionPrompt, input, selectionSchema(input.Candidates), 128, &selected); err != nil {
 		return reflection{}, err
 	}
-	verse, err := validateSelection(selected, pool)
+	verse, err := validateSelection(selected, input.Candidates)
 	if err != nil {
 		return reflection{}, err
 	}
 	why := strings.Join(strings.Fields(selected.Theme), " ")
-	base, _ := language.Make(settings.Language).Base()
+	base, _ := language.Make(service.Language).Base()
 	if base.String() == "en" {
 		why = "A reflection on " + strings.TrimSuffix(why, ".") + "."
 	}
-	if err := saveReflection(ctx, db, date, settings, verse, why); err != nil {
+	if err := saveReflection(ctx, db, service.Date, service.audience, verse.editionVerse, why); err != nil {
 		return reflection{}, err
 	}
-	return readReflection(ctx, db, date, settings)
+	return readReflection(ctx, db, service.Date, service.audience)
 }

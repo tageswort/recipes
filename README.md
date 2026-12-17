@@ -1,6 +1,6 @@
 # Tageswort recipes
 
-The private recipe inputs and source material live in `.private/`. Keep API keys in `.private/.env` or put credential files in `.private/secrets/`. Git ignores both locations.
+The private recipe inputs and source material live in `.private/`. Keep API keys in `.private/.env` or put credential files in `.private/secrets/`. Git ignores the whole folder, so back it up separately.
 
 ## Daily reflection
 
@@ -13,8 +13,68 @@ go run ./cmd/tageswort -date 2027-01-03 -country DE -tradition roman-catholic -l
 go run ./cmd/tageswort -date 2027-05-06 -calendar us-ascension-thursday
 ```
 
-The defaults are New Zealand, Roman Catholic, and English. An explicit `-calendar` selects a regional variant. A country and tradition select their default profile. Language selects Bible editions and themes independently of the calendar. The bundled 2027 data covers Roman Catholic profiles with English Bible text. Additional languages need an approved Bible edition and localized theme tags. Additional Christian traditions need their own calendar profile and source data.
+The defaults are New Zealand, Roman Catholic, and English. An explicit `-calendar` selects a regional variant. A country and tradition select their default profile. Language selects Bible editions and themes independently of the calendar. The bundled 2026 and 2027 data covers Roman Catholic profiles with English Bible text. Additional languages need an approved Bible edition and localized theme tags. Additional Christian traditions need their own calendar profile and source data.
 
 Use `-news .private/news.json` to supply a JSON array of news summaries. The model sees the summaries, calendar context, and a shortlist of approved verses and themes. The command validates the choice, copies the verse text from the database, and builds the explanation from the approved theme.
 
 The saved reflection for a date, calendar, and language wins on reruns. Standard output contains the reflection and the day's liturgical data for the site or reel generator. The connection settings, news summaries, and model response stay inside the job.
+
+## Review the themes
+
+`themes/en.csv` is a draft list of verses with a theme for each. Nothing in it is used until a person approves it. Open it in a spreadsheet, check that the theme is faithful to the verse, and write `yes` in the `approved` column. A theme completes the sentence "A reflection on ...". Save the file as CSV and import it.
+
+```sh
+psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f themes/import.sql
+```
+
+Run the import again after changing the file. A row that is no longer approved leaves the verse pool.
+
+## Publish for the website
+
+`-publish` writes each reflection to `<directory>/<calendar>/<language>/<date>.json`, where the website looks for it. `-days` covers several dates and `-all-calendars` every calendar. A verse that a calendar used within two weeks is passed over while others are available. If some reflections fail, the command publishes the rest and lists the failures.
+
+```sh
+go run ./cmd/tageswort -date 2027-01-03 -days 2 -all-calendars -publish ../tageswort-web/public/api/reflections
+```
+
+`publish-daily.sh` does this for today and tomorrow. It reads `.private/.env` and uses `.private/news.json` and `.private/theme-weights.json` if they exist.
+
+To set up the daily run on Delphi:
+
+1. Create the database, seed it, and import the approved themes.
+
+   ```sh
+   createdb tageswort
+   (cd ../verse && go run ./cmd/verse-seed) | psql -X -q -v ON_ERROR_STOP=1 -d tageswort
+   psql -X -v ON_ERROR_STOP=1 -d tageswort -f themes/import.sql
+   ```
+
+2. Create `.private/.env`.
+
+   ```sh
+   DATABASE_URL="host=/tmp dbname=tageswort"
+   TAGESWORT_SITE="$HOME/Library/Application Support/Tageswort/site"
+   ```
+
+3. Run `./publish-daily.sh` once and look at the home page.
+4. Let launchd run it three times a day. Later runs make up for one that failed.
+
+   ```sh
+   cp com.tageswort.daily-reflection.plist ~/Library/LaunchAgents/
+   launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.tageswort.daily-reflection.plist
+   ```
+
+## Service planning
+
+Use `-plan` for the date and calendar of an upcoming service. It returns the source calendar events, including the reading options in the source, and up to three suggested themes with distinct supporting passages.
+
+```sh
+go run ./cmd/tageswort -plan -date 2027-01-03 -country NZ -news .private/news.json
+go run ./cmd/tageswort -plan -date 2027-01-03 -country NZ -theme-weights .private/theme-weights.json
+```
+
+Theme weights are a JSON object whose keys are approved tags in the verse pool and whose values are numbers. A private recipe can write that file from its own inputs. The same flag is available when generating the first daily pick for a date. The planning output contains the validated choices and omits both private input files. Planning runs leave the published daily reflection table untouched.
+
+## License
+
+The code and the files in `themes` use the [MIT License](LICENSE). It doesn't cover `.private`, which holds personal inputs and source material from others.
