@@ -79,7 +79,7 @@ go run ./cmd/tageswort -intentions -date 2026-12-20 -publish /tmp/intentions -la
 
 `install-jobs.sh` schedules it for Thursday and Saturday at 02:30. A run takes about half an hour for all calendars and languages.
 
-Each file notes under `sections` where its world and local intentions come from: `new`, `nothing suitable` when the news held nothing to pray for, `kept` when this run failed and the earlier draft for the same Sunday stays, or `failed` when there is no earlier one. After any failure the command reports it and ends with an error, so launchd shows it, but it still writes every file it can.
+Each file notes under `sections` where its world and local intentions come from: `new`, `earlier` when the latest news held nothing to pray for and an earlier draft for the same Sunday stays, `kept` when this run failed and the earlier draft stays, or `nothing suitable` and `failed` when there is no earlier one. The website shows the day each was drafted. After any failure the command reports it and ends with an error, so launchd shows it, but it still writes every file it can.
 
 ## Try it without private inputs
 

@@ -74,6 +74,7 @@ type sectionNote struct {
 const (
 	outcomeNew     = "new"              // drafted in this run
 	outcomeNothing = "nothing suitable" // the news held nothing to pray for, as the model sorted it
+	outcomeEarlier = "earlier"          // the latest news held nothing, so an earlier draft for the same Sunday stays
 	outcomeKept    = "kept"             // this run failed, so an earlier draft for the same Sunday stays
 	outcomeFailed  = "failed"           // this run failed and there is no earlier draft
 )
@@ -269,8 +270,8 @@ func runIntentions(target intentionTarget) error {
 
 var errNoDraft = errors.New("no draft passed the checks")
 
-// settle notes the outcome of a section. After a failure it keeps the section of an earlier
-// run for the same Sunday, with the time that was drafted.
+// settle notes the outcome of a section. A section without a new draft keeps the one of an
+// earlier run for the same Sunday, with the time that was drafted.
 func (result *intentionFile) settle(name string, drafts *[]intention, earlier []intention, previous intentionFile, failure error) {
 	if result.Sections == nil {
 		result.Sections = make(map[string]sectionNote)
@@ -278,11 +279,14 @@ func (result *intentionFile) settle(name string, drafts *[]intention, earlier []
 	note := sectionNote{Outcome: outcomeNew, Generated: result.Generated}
 	switch {
 	case len(*drafts) > 0:
-	case failure == nil:
-		note.Outcome = outcomeNothing
 	case len(earlier) > 0:
 		*drafts = earlier
 		note = sectionNote{Outcome: outcomeKept, Generated: cmp.Or(previous.Sections[name].Generated, previous.Generated)}
+		if failure == nil {
+			note.Outcome = outcomeEarlier
+		}
+	case failure == nil:
+		note.Outcome = outcomeNothing
 	default:
 		note.Outcome = outcomeFailed
 	}

@@ -161,12 +161,21 @@ func TestFailedRefreshKeepsEarlierIntentions(t *testing.T) {
 		t.Errorf("rejected drafts replaced earlier ones: %+v", kept)
 	}
 
-	// News that holds nothing to pray for isn't a failure.
+	// News that holds nothing to pray for isn't a failure, and the earlier draft stays with its time.
 	handler.badDrafts, handler.category = false, "sport"
 	if err := runIntentions(target); err != nil {
 		t.Error(err)
 	}
-	if empty := read(); len(empty.Needs) != 0 || empty.Sections["needs"].Outcome != outcomeNothing {
+	if earlier := read(); len(earlier.Needs) != 1 || earlier.Sections["needs"] != (sectionNote{Outcome: outcomeEarlier, Generated: first.Sections["needs"].Generated}) {
+		t.Errorf("got %+v", earlier)
+	}
+	if err := os.RemoveAll(filepath.Join(dir, "nz")); err != nil {
+		t.Fatal(err)
+	}
+	if err := runIntentions(target); err != nil {
+		t.Error(err)
+	}
+	if empty := read(); len(empty.Needs) != 0 || len(empty.World) != 1 || empty.Sections["needs"].Outcome != outcomeNothing {
 		t.Errorf("got %+v", empty)
 	}
 }
