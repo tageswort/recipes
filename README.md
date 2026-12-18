@@ -66,6 +66,20 @@ To set up the daily run on Delphi:
    launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.tageswort.daily-reflection.plist
    ```
 
+## Prayer intentions from the news
+
+`publish-intentions.sh` drafts intentions for the Prayer of the Faithful for the coming Sunday and writes `api/intentions/<calendar>/<language>/<date>.json` under the website. It reads the feeds in `news-feeds.json`: Vatican News in the reader's language for the world, and an outlet of the calendar's country for local needs. Only titles and short summaries reach the local model.
+
+The model first sorts the items, and only disaster, conflict, poverty, health, migration, persecution, Church, and peace pass; local items must be about the calendar's country. It then drafts up to two world intentions and one local intention in the usual form of the language. Drafts with numbers, links, or the wrong opening are dropped, and each kept draft links to its report. The website offers them as drafts under "Suggest more" and never fills them in.
+
+```sh
+go run ./cmd/tageswort -intentions -date 2026-12-20 -publish /tmp/intentions -languages id -calendars nz,de
+cp com.tageswort.prayer-intentions.plist ~/Library/LaunchAgents/
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.tageswort.prayer-intentions.plist
+```
+
+The job runs on Thursday and Saturday at 02:30 and takes about half an hour for all calendars and languages.
+
 ## Service planning
 
 Use `-plan` for the date and calendar of an upcoming service. It returns the source calendar events, including the reading options in the source, and up to three suggested themes with distinct supporting passages.

@@ -87,8 +87,22 @@ func main() {
 	flag.StringVar(&target.dir, "publish", "", "write reflections for the website below this directory")
 	flag.IntVar(&target.days, "days", 1, "with -publish, the number of days starting at -date")
 	flag.BoolVar(&target.allCalendars, "all-calendars", false, "with -publish, every calendar with a Bible edition in the language")
+	draftIntentionsFlag := flag.Bool("intentions", false, "with -publish, draft news-based prayer intentions for the Sunday given by -date")
+	feeds := flag.String("feeds", "news-feeds.json", "with -intentions, the file listing the news feeds")
+	intentionLanguages := flag.String("languages", "", "with -intentions, comma-separated languages (default all in the feeds file)")
+	intentionCalendars := flag.String("calendars", "", "with -intentions, comma-separated calendars (default all in the feeds file)")
 	flag.Parse()
 	log.SetFlags(0)
+
+	if *draftIntentionsFlag {
+		split := func(value string) []string {
+			return strings.FieldsFunc(value, func(r rune) bool { return r == ',' || r == ' ' })
+		}
+		if err := runIntentions(intentionTarget{dir: target.dir, date: *date, feeds: *feeds, languages: split(*intentionLanguages), calendars: split(*intentionCalendars)}); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 
 	if err := run(*date, settings, files, *plan, target); err != nil {
 		log.Fatal(err)

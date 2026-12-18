@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Thursday for teams that prepare early, Saturday for the latest news. Weekday 4 is Thursday, 6 is Saturday. -->
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.tageswort.prayer-intentions</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>/Users/juni/proj/tageswort/tageswort-recipes/publish-intentions.sh</string>
+    </array>
+    <key>StartCalendarInterval</key>
+    <array>
+        <dict><key>Weekday</key><integer>4</integer><key>Hour</key><integer>2</integer><key>Minute</key><integer>30</integer></dict>
+        <dict><key>Weekday</key><integer>6</integer><key>Hour</key><integer>2</integer><key>Minute</key><integer>30</integer></dict>
+    </array>
+    <key>StandardOutPath</key>
+    <string>/Users/juni/Library/Application Support/Tageswort/intentions.out.log</string>
+    <key>StandardErrorPath</key>
+    <string>/Users/juni/Library/Application Support/Tageswort/intentions.err.log</string>
+</dict>
+</plist>

@@ -65,11 +65,14 @@ func writePublication(dir string, result publication) error {
 	if !filepath.IsLocal(name) {
 		return fmt.Errorf("calendar %q can't be used in a file name", result.Calendar)
 	}
-	path := filepath.Join(dir, name)
+	return writeJSONFile(filepath.Join(dir, name), result)
+}
+
+func writeJSONFile(path string, value any) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
-	content, err := json.MarshalIndent(result, "", "  ")
+	content, err := json.MarshalIndent(value, "", "  ")
 	if err != nil {
 		return err
 	}
