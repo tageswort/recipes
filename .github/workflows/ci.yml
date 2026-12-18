@@ -11,14 +11,33 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: test
+          POSTGRES_DB: verse_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready --health-interval 2s --health-timeout 5s --health-retries 15
+    env:
+      TEST_DATABASE_URL: postgresql://postgres:test@localhost:5432/verse_test
     steps:
       - uses: actions/checkout@v7
+      # A fixed revision, so a change in Verse is taken over on purpose.
+      - uses: actions/checkout@v7
+        with:
+          repository: tageswort/verse
+          ref: 990e5a01df3caa02cd107d65f5c38b9671bc3bec
+          path: .verse
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
       - name: Check formatting
         run: |
-          unformatted="$(gofmt -l .)"
+          unformatted="$(gofmt -l cmd)"
           if [ -n "$unformatted" ]; then echo "Run gofmt on:"; echo "$unformatted"; exit 1; fi
       - run: go vet ./...
+      - name: Seed the disposable database
+        run: cd .verse && go run ./cmd/verse-seed | psql "$TEST_DATABASE_URL" -X -q -v ON_ERROR_STOP=1
       - run: go test ./...

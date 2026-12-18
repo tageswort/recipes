@@ -7,7 +7,7 @@
     <string>com.tageswort.daily-reflection</string>
     <key>ProgramArguments</key>
     <array>
-        <string>/Users/juni/proj/tageswort/tageswort-recipes/publish-daily.sh</string>
+        <string>@CHECKOUT@/publish-daily.sh</string>
     </array>
     <key>StartCalendarInterval</key>
     <array>
@@ -16,8 +16,8 @@
         <dict><key>Hour</key><integer>16</integer><key>Minute</key><integer>10</integer></dict>
     </array>
     <key>StandardOutPath</key>
-    <string>/Users/juni/Library/Application Support/Tageswort/reflection.out.log</string>
+    <string>@HOME@/Library/Application Support/Tageswort/reflection.out.log</string>
     <key>StandardErrorPath</key>
-    <string>/Users/juni/Library/Application Support/Tageswort/reflection.err.log</string>
+    <string>@HOME@/Library/Application Support/Tageswort/reflection.err.log</string>
 </dict>
 </plist>

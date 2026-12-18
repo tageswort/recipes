@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"encoding/xml"
@@ -61,6 +62,26 @@ type intentionFile struct {
 	Generated string      `json:"generated"`
 	World     []intention `json:"world"`
 	Needs     []intention `json:"needs"`
+	// Sections says where each section comes from, so an empty one can be told from a failed one.
+	Sections map[string]sectionNote `json:"sections,omitempty"`
+}
+
+type sectionNote struct {
+	Outcome   string `json:"outcome"`
+	Generated string `json:"generated"`
+}
+
+const (
+	outcomeNew     = "new"              // drafted in this run
+	outcomeNothing = "nothing suitable" // the news held nothing to pray for, as the model sorted it
+	outcomeKept    = "kept"             // this run failed, so an earlier draft for the same Sunday stays
+	outcomeFailed  = "failed"           // this run failed and there is no earlier draft
+)
+
+// newsSection holds the sorted news for a section, or the reason why there are none.
+type newsSection struct {
+	items []newsItem
+	err   error
 }
 
 // The usual opening of an intention in each language. A draft must begin with one.
@@ -182,43 +203,103 @@ func runIntentions(target intentionTarget) error {
 		calendars = sortedKeys(config.Regional)
 	}
 
-	news := newsReader{client: &http.Client{Timeout: 30 * time.Second}, cache: make(map[string][]newsItem), since: sunday.AddDate(0, 0, -10)}
+	news := newsReader{client: &http.Client{Timeout: 30 * time.Second}, cache: make(map[string][]newsItem), since: sunday.AddDate(0, 0, -10), now: time.Now()}
 	// Sorting doesn't depend on the language of the intentions, so each feed is sorted once.
 	var failures []error
-	sortedGlobal := make(map[string][]newsItem)
+	sorted := func(sources []feedSource, prefix string, limit int, country, label string) newsSection {
+		items, err := news.items(sources, prefix, limit)
+		if err == nil {
+			items, err = prayerworthy(items, country)
+		}
+		if err != nil {
+			err = fmt.Errorf("%s: %w", label, err)
+			failures = append(failures, err)
+			return newsSection{err: err}
+		}
+		return newsSection{items: items}
+	}
+	sortedGlobal := make(map[string]newsSection)
 	for _, language := range languages {
-		items, err := prayerworthy(news.items(config.Global[language], "g", 15), "")
-		if err != nil {
-			failures = append(failures, fmt.Errorf("sort global news in %s: %w", language, err))
-		}
-		sortedGlobal[language] = items
+		sortedGlobal[language] = sorted(config.Global[language], "g", 15, "", "global news in "+language)
 	}
-	sortedRegional := make(map[string][]newsItem)
+	sortedRegional := make(map[string]newsSection)
 	for _, calendar := range calendars {
-		items, err := prayerworthy(news.items(config.Regional[calendar], "r", 20), countryNames[calendar])
-		if err != nil {
-			failures = append(failures, fmt.Errorf("sort news for %s: %w", calendar, err))
-		}
-		sortedRegional[calendar] = items
+		sortedRegional[calendar] = sorted(config.Regional[calendar], "r", 20, countryNames[calendar], "news for "+calendar)
 	}
+	outcomes := make(map[string]int)
 	for _, language := range languages {
 		global := sortedGlobal[language]
 		for _, calendar := range calendars {
 			regional := sortedRegional[calendar]
-			result, err := draftIntentions(language, global, regional)
-			if err == nil {
-				result.Date, result.Calendar, result.Language = target.date, calendar, language
-				err = writeIntentions(target.dir, result)
+			result, err := draftIntentions(language, global.items, regional.items)
+			result.Date, result.Calendar, result.Language = target.date, calendar, language
+			worldErr, needsErr := global.err, regional.err
+			// Items that led to no acceptable draft are a failure, too, not a lack of news.
+			if len(result.World) == 0 && len(global.items) > 0 && worldErr == nil {
+				worldErr = cmp.Or(err, errNoDraft)
+			}
+			if len(result.Needs) == 0 && len(regional.items) > 0 && needsErr == nil {
+				needsErr = cmp.Or(err, errNoDraft)
+			}
+			previous := readIntentions(target.dir, result)
+			result.settle("world", &result.World, previous.World, previous, worldErr)
+			result.settle("needs", &result.Needs, previous.Needs, previous, needsErr)
+			for name, note := range result.Sections {
+				outcomes[name+" "+note.Outcome]++
 			}
 			if err != nil {
+				failures = append(failures, fmt.Errorf("%s in %s: %w", calendar, language, err))
+			} else if errors.Is(worldErr, errNoDraft) || errors.Is(needsErr, errNoDraft) {
+				failures = append(failures, fmt.Errorf("%s in %s: %w", calendar, language, errNoDraft))
+			}
+			if len(result.World)+len(result.Needs) == 0 {
+				continue
+			}
+			if err := writeIntentions(target.dir, result); err != nil {
 				failures = append(failures, fmt.Errorf("%s in %s: %w", calendar, language, err))
 			}
 		}
 	}
-	for _, failure := range news.failures {
-		log.Print(failure)
+	for _, outcome := range sortedKeys(outcomes) {
+		log.Printf("%s: %d", outcome, outcomes[outcome])
 	}
-	return errors.Join(failures...)
+	// A source that failed while another of the same section answered is worth knowing, too.
+	return errors.Join(append(failures, news.failures...)...)
+}
+
+var errNoDraft = errors.New("no draft passed the checks")
+
+// settle notes the outcome of a section. After a failure it keeps the section of an earlier
+// run for the same Sunday, with the time that was drafted.
+func (result *intentionFile) settle(name string, drafts *[]intention, earlier []intention, previous intentionFile, failure error) {
+	if result.Sections == nil {
+		result.Sections = make(map[string]sectionNote)
+	}
+	note := sectionNote{Outcome: outcomeNew, Generated: result.Generated}
+	switch {
+	case len(*drafts) > 0:
+	case failure == nil:
+		note.Outcome = outcomeNothing
+	case len(earlier) > 0:
+		*drafts = earlier
+		note = sectionNote{Outcome: outcomeKept, Generated: cmp.Or(previous.Sections[name].Generated, previous.Generated)}
+	default:
+		note.Outcome = outcomeFailed
+	}
+	if *drafts == nil {
+		*drafts = []intention{}
+	}
+	result.Sections[name] = note
+}
+
+// readIntentions returns the published file for the same Sunday, calendar, and language, if there is one.
+func readIntentions(dir string, like intentionFile) intentionFile {
+	var previous intentionFile
+	content, err := os.ReadFile(filepath.Join(dir, like.Calendar, like.Language, like.Date+".json"))
+	if err != nil || json.Unmarshal(content, &previous) != nil || previous.Format != intentionFormat || previous.Date != like.Date {
+		return intentionFile{}
+	}
+	return previous
 }
 
 func sortedKeys[V any](values map[string]V) []string {
@@ -230,16 +311,21 @@ func sortedKeys[V any](values map[string]V) []string {
 	return keys
 }
 
+const intentionFormat = "tageswort.intentions/1"
+
 type newsReader struct {
 	client   *http.Client
 	cache    map[string][]newsItem
 	since    time.Time
+	now      time.Time
 	failures []error
 }
 
-// items reads the feeds and labels their items with the prefix, newest feeds first.
-func (reader *newsReader) items(sources []feedSource, prefix string, limit int) []newsItem {
+// items reads the feeds and labels the latest items with the prefix, the newest first and
+// those without a date last. It fails only if every feed does.
+func (reader *newsReader) items(sources []feedSource, prefix string, limit int) ([]newsItem, error) {
 	var all []newsItem
+	answered := 0
 	for _, source := range sources {
 		items, ok := reader.cache[source.URL]
 		if !ok {
@@ -250,21 +336,30 @@ func (reader *newsReader) items(sources []feedSource, prefix string, limit int) 
 			}
 			reader.cache[source.URL] = items
 		}
+		// An empty feed is a broken one; these outlets always have news.
+		if len(items) > 0 {
+			answered++
+		}
 		all = append(all, items...)
+	}
+	if answered == 0 {
+		return nil, errors.New("no feed could be read")
 	}
 	var recent []newsItem
 	for _, item := range all {
-		if item.Published.IsZero() || !item.Published.Before(reader.since) {
+		// A feed can carry a date in the future by mistake; a day covers the time zones.
+		if item.Published.IsZero() || !item.Published.Before(reader.since) && item.Published.Before(reader.now.AddDate(0, 0, 1)) {
 			recent = append(recent, item)
 		}
 	}
+	slices.SortStableFunc(recent, func(a, b newsItem) int { return b.Published.Compare(a.Published) })
 	if len(recent) > limit {
 		recent = recent[:limit]
 	}
 	for i := range recent {
 		recent[i].ID = fmt.Sprintf("%s%d", prefix, i+1)
 	}
-	return recent
+	return recent, nil
 }
 
 func (reader *newsReader) fetch(source feedSource) ([]newsItem, error) {
@@ -393,8 +488,9 @@ func draftIntentions(language string, global, regional []newsItem) (intentionFil
 	}
 	group("world", global, 2)
 	group("needs", regional, 1)
+	result := intentionFile{Format: intentionFormat, Generated: time.Now().UTC().Format(time.RFC3339)}
 	if len(required) == 0 {
-		return intentionFile{}, fmt.Errorf("no news to draft from")
+		return result, nil
 	}
 	schema := map[string]any{"type": "object", "properties": properties, "required": required, "additionalProperties": false}
 	input := map[string]any{"global_news": global, "country_news": regional}
@@ -406,9 +502,8 @@ func draftIntentions(language string, global, regional []newsItem) (intentionFil
 	defer cancel()
 	prompt := fmt.Sprintf(intentionsPrompt, languageNames[language], opening.example)
 	if err := completeQwen(ctx, prompt, input, schema, 900, &drafted); err != nil {
-		return intentionFile{}, err
+		return result, err
 	}
-	result := intentionFile{Format: "tageswort.intentions/1", Generated: time.Now().UTC().Format(time.RFC3339)}
 	used := make(map[string]bool)
 	keep := func(drafts []struct{ Source, Text string }, items []newsItem) []intention {
 		kept := []intention{}
@@ -426,9 +521,6 @@ func draftIntentions(language string, global, regional []newsItem) (intentionFil
 	}
 	result.World = keep(drafted.World, global)
 	result.Needs = keep(drafted.Needs, regional)
-	if len(result.World)+len(result.Needs) == 0 {
-		return result, fmt.Errorf("no draft passed the checks")
-	}
 	return result, nil
 }
 

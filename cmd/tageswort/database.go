@@ -73,37 +73,44 @@ func readLiturgy(ctx context.Context, db *pgx.Conn, date, calendar string) (litu
 	return day, nil
 }
 
-func readCandidates(ctx context.Context, db *pgx.Conn, date string, settings audience, weights map[string]float64) ([]candidate, error) {
+// readCandidates returns the shortlist for the model: the approved verses with the highest
+// weights, drawn by date and calendar among equals. With freshFirst, a verse used within two
+// weeks gives its place to any other, so the limit can't cut off the last fresh ones.
+func readCandidates(ctx context.Context, db *pgx.Conn, date string, settings audience, weights map[string]float64, freshFirst bool) ([]candidate, error) {
 	rows, err := db.Query(ctx, `
-		SELECT bible.edition_id, bible.book, bible.chapter, bible.verse, coalesce(tag.last_verse, 0), (
-		         SELECT string_agg(part.text, ' ' ORDER BY part.verse)
-		         FROM verse.bible_verses part
-		         WHERE part.edition_id = bible.edition_id AND part.book = bible.book AND part.chapter = bible.chapter
-		           AND part.verse BETWEEN bible.verse AND coalesce(tag.last_verse, bible.verse)
-		       ), edition.title,
-		       array_agg(tag.theme ORDER BY tag.theme),
-		       EXISTS (
-		         SELECT 1 FROM verse.daily_reflections used
-		         WHERE used.profile = $3 AND used.language = $1 AND used.edition_id = bible.edition_id
-		           AND used.book = bible.book AND used.chapter = bible.chapter
-		           AND used.verse <= coalesce(tag.last_verse, bible.verse)
-		           AND coalesce(used.last_verse, used.verse) >= bible.verse
-		           AND used.civil_date BETWEEN $2::text::date - 14 AND $2::text::date + 14
-		       )
-		FROM verse.bible_verses bible
-		JOIN verse.bible_editions edition ON edition.id = bible.edition_id
-		JOIN verse.verse_themes tag USING (edition_id, book, chapter, verse)
-		WHERE edition.language = $1 AND bible.text IS NOT NULL AND trim(tag.theme) <> ''
-		  AND EXISTS (
-		    SELECT 1 FROM verse.calendar_bible_editions approved
-		    WHERE approved.edition_id = bible.edition_id AND approved.profile = $3
-		  )
-		GROUP BY bible.edition_id, bible.book, bible.chapter, bible.verse, tag.last_verse, edition.title
-		ORDER BY max(coalesce(($4::jsonb ->> tag.theme)::double precision, 0)) DESC,
-		         md5(concat_ws('|', $2::text, $3::text, bible.edition_id, bible.book, bible.chapter, bible.verse)),
-		         bible.edition_id, bible.book, bible.chapter, bible.verse, tag.last_verse
+		WITH pool AS (
+		  SELECT bible.edition_id, bible.book, bible.chapter, bible.verse, coalesce(tag.last_verse, 0) AS last_verse, (
+		           SELECT string_agg(part.text, ' ' ORDER BY part.verse)
+		           FROM verse.bible_verses part
+		           WHERE part.edition_id = bible.edition_id AND part.book = bible.book AND part.chapter = bible.chapter
+		             AND part.verse BETWEEN bible.verse AND coalesce(tag.last_verse, bible.verse)
+		         ) AS text, edition.title,
+		         array_agg(tag.theme ORDER BY tag.theme) AS themes,
+		         EXISTS (
+		           SELECT 1 FROM verse.daily_reflections used
+		           WHERE used.profile = $3 AND used.language = $1 AND used.edition_id = bible.edition_id
+		             AND used.book = bible.book AND used.chapter = bible.chapter
+		             AND used.verse <= coalesce(tag.last_verse, bible.verse)
+		             AND coalesce(used.last_verse, used.verse) >= bible.verse
+		             AND used.civil_date BETWEEN $2::text::date - 14 AND $2::text::date + 14
+		         ) AS recent,
+		         max(coalesce(($4::jsonb ->> tag.theme)::double precision, 0)) AS weight,
+		         md5(concat_ws('|', $2::text, $3::text, bible.edition_id, bible.book, bible.chapter, bible.verse)) AS draw
+		  FROM verse.bible_verses bible
+		  JOIN verse.bible_editions edition ON edition.id = bible.edition_id
+		  JOIN verse.verse_themes tag USING (edition_id, book, chapter, verse)
+		  WHERE edition.language = $1 AND bible.text IS NOT NULL AND trim(tag.theme) <> ''
+		    AND EXISTS (
+		      SELECT 1 FROM verse.calendar_bible_editions approved
+		      WHERE approved.edition_id = bible.edition_id AND approved.profile = $3
+		    )
+		  GROUP BY bible.edition_id, bible.book, bible.chapter, bible.verse, tag.last_verse, edition.title
+		)
+		SELECT edition_id, book, chapter, verse, last_verse, text, title, themes, recent
+		FROM pool
+		ORDER BY ($5 AND recent), weight DESC, draw, edition_id, book, chapter, verse, nullif(last_verse, 0)
 		LIMIT 24
-	`, settings.Language, date, settings.Calendar, weights)
+	`, settings.Language, date, settings.Calendar, weights, freshFirst)
 	if err != nil {
 		return nil, fmt.Errorf("read candidate verses: %w", err)
 	}

@@ -198,7 +198,7 @@ func reflectionFor(ctx context.Context, db *pgx.Conn, date string, settings audi
 }
 
 func chooseReflection(ctx context.Context, db *pgx.Conn, service serviceDay, files recipeFiles) (reflection, error) {
-	input, err := modelInputs(ctx, db, service, files)
+	input, err := modelInputs(ctx, db, service, files, true)
 	if err != nil {
 		return reflection{}, err
 	}

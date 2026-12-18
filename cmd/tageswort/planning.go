@@ -25,7 +25,7 @@ type modelInput struct {
 	Candidates    []candidate        `json:"candidates"`
 }
 
-func modelInputs(ctx context.Context, db *pgx.Conn, service serviceDay, files recipeFiles) (modelInput, error) {
+func modelInputs(ctx context.Context, db *pgx.Conn, service serviceDay, files recipeFiles, freshFirst bool) (modelInput, error) {
 	input := modelInput{Date: service.Date, Audience: service.audience, Liturgy: service.Liturgy}
 	if err := readRecipeFile(files.news, "news summaries", &input.NewsSummaries); err != nil {
 		return input, err
@@ -33,7 +33,7 @@ func modelInputs(ctx context.Context, db *pgx.Conn, service serviceDay, files re
 	if err := readRecipeFile(files.weights, "theme weights", &input.ThemeWeights); err != nil {
 		return input, err
 	}
-	pool, err := readCandidates(ctx, db, service.Date, service.audience, input.ThemeWeights)
+	pool, err := readCandidates(ctx, db, service.Date, service.audience, input.ThemeWeights, freshFirst)
 	if err != nil {
 		return input, err
 	}
@@ -74,7 +74,8 @@ type supportingPassage struct {
 }
 
 func planService(ctx context.Context, db *pgx.Conn, service serviceDay, files recipeFiles) ([]planningOption, error) {
-	input, err := modelInputs(ctx, db, service, files)
+	// A plan may suggest a passage that was the daily verse lately.
+	input, err := modelInputs(ctx, db, service, files, false)
 	if err != nil {
 		return nil, err
 	}

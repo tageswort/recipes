@@ -36,12 +36,12 @@ A Bible verse can stop in the middle of a sentence. `last_verse` extends the pas
 `-publish` writes each reflection to `<directory>/<calendar>/<language>/<date>.json`, where the website looks for it. `-days` covers several dates and `-all-calendars` every calendar. A verse that a calendar used within two weeks is passed over while others are available. If some reflections fail, the command publishes the rest and lists the failures.
 
 ```sh
-go run ./cmd/tageswort -date 2027-01-03 -days 2 -all-calendars -publish ../tageswort-web/public/api/reflections
+go run ./cmd/tageswort -date 2027-01-03 -days 2 -all-calendars -publish /tmp/tageswort/reflections
 ```
 
-`publish-daily.sh` does this for today and tomorrow. It reads `.private/.env` and uses `.private/news.json` and `.private/theme-weights.json` if they exist.
+Write previews to a folder of their own, never into the website's repository. `publish-daily.sh` does this for today and tomorrow in the live site. It reads `.private/.env` and uses `.private/news.json` and `.private/theme-weights.json` if they exist.
 
-To set up the daily run on Delphi:
+To set up the daily run on a Mac:
 
 1. Create the database, seed it, and import the approved themes.
 
@@ -62,9 +62,10 @@ To set up the daily run on Delphi:
 4. Let launchd run it three times a day. Later runs make up for one that failed.
 
    ```sh
-   cp com.tageswort.daily-reflection.plist ~/Library/LaunchAgents/
-   launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.tageswort.daily-reflection.plist
+   ./install-jobs.sh
    ```
+
+   The script fills in the paths of this checkout and your home folder and installs both scheduled jobs, this one and the prayer intentions below. `./install-jobs.sh /tmp/jobs` only writes the files there, to look at them first.
 
 ## Prayer intentions from the news
 
@@ -74,11 +75,24 @@ The model first sorts the items, and only disaster, conflict, poverty, health, m
 
 ```sh
 go run ./cmd/tageswort -intentions -date 2026-12-20 -publish /tmp/intentions -languages id -calendars nz,de
-cp com.tageswort.prayer-intentions.plist ~/Library/LaunchAgents/
-launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.tageswort.prayer-intentions.plist
 ```
 
-The job runs on Thursday and Saturday at 02:30 and takes about half an hour for all calendars and languages.
+`install-jobs.sh` schedules it for Thursday and Saturday at 02:30. A run takes about half an hour for all calendars and languages.
+
+Each file notes under `sections` where its world and local intentions come from: `new`, `nothing suitable` when the news held nothing to pray for, `kept` when this run failed and the earlier draft for the same Sunday stays, or `failed` when there is no earlier one. After any failure the command reports it and ends with an error, so launchd shows it, but it still writes every file it can.
+
+## Try it without private inputs
+
+The engine, the prompts, and the theme list are public. What goes in `.private` is up to whoever runs it: news summaries and theme weights in the formats of `examples/news.json` and `examples/theme-weights.json`. With a model server on port 8080 and the database from above, this suggests themes for a service from made-up inputs and writes nothing:
+
+```sh
+export DATABASE_URL="host=/tmp dbname=tageswort"
+go run ./cmd/tageswort -plan -date 2027-01-03 -country NZ -news examples/news.json -theme-weights examples/theme-weights.json
+```
+
+## Tests
+
+`go test ./...` needs no database. The tests of the theme import and the shortlist run as well when `TEST_DATABASE_URL` names a disposable database with the Verse seed; they replace its themes, so never point it at the one in use.
 
 ## Service planning
 
