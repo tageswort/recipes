@@ -6,7 +6,7 @@ The private recipe inputs and source material live in `.private/`. Keep API keys
 
 Use a PostgreSQL database seeded by Verse. Add the approved verse and theme pairs to `verse.verse_themes` in the Bible edition's language. The command uses tagged verses with text from editions approved for the selected calendar and matching the requested language.
 
-Set `DATABASE_URL` in the private environment. `QWEN_BASE_URL` defaults to `http://127.0.0.1:8080` and takes the base URL of the llama.cpp server. Set `QWEN_API_KEY` if that server requires one.
+Set `DATABASE_URL` in the private environment. `QWEN_BASE_URL` defaults to `http://127.0.0.1:8080` and takes the base URL of the llama.cpp server. Set `QWEN_API_KEY` if that server requires one. `ANTHROPIC_API_KEY` is optional: with it, Claude Haiku writes the prayer intentions in the languages the local model doesn't write well.
 
 ```sh
 go run ./cmd/tageswort -date 2027-01-03 -country DE -tradition roman-catholic -language en
@@ -69,9 +69,9 @@ To set up the daily run on a Mac:
 
 ## Prayer intentions from the news
 
-`publish-intentions.sh` drafts intentions for the Prayer of the Faithful for the coming Sunday and writes `api/intentions/<calendar>/<language>/<date>.json` under the website. It reads the feeds in `news-feeds.json`: Vatican News in the reader's language for the world, and an outlet of the calendar's country for local needs. Only titles and short summaries reach the local model.
+`publish-intentions.sh` drafts intentions for the Prayer of the Faithful for the coming Sunday and writes `api/intentions/<calendar>/<language>/<date>.json` under the website. It reads the feeds in `news-feeds.json`: Vatican News in the reader's language for the world, and an outlet of the calendar's country for local needs. Only titles and short summaries reach a model.
 
-The model first sorts the items, and only disaster, conflict, poverty, health, migration, persecution, Church, and peace pass; local items must be about the calendar's country. It then drafts up to two world intentions and one local intention in the usual form of the language. Drafts with numbers, links, or the wrong opening are dropped, and each kept draft links to its report. The website offers them as drafts under "Suggest more" and never fills them in.
+The model first sorts the items, and only disaster, conflict, poverty, health, migration, persecution, Church, and peace pass; local items must be about the calendar's country. The local model then drafts, or Claude Haiku in Spanish, Italian, Dutch, and Tagalog (`claudeLanguages` in `claude.go`), where the local model made mistakes of meaning. Without `ANTHROPIC_API_KEY` the local model writes these as well, except Tagalog, which is left out. A draft run gives up to two world intentions and one local intention in the usual form of the language. Drafts with numbers, links, or the wrong opening are dropped, and each kept draft links to its report. The website offers them as drafts under "Suggest more" and never fills them in.
 
 ```sh
 go run ./cmd/tageswort -intentions -date 2026-12-20 -publish /tmp/intentions -languages id -calendars nz,de

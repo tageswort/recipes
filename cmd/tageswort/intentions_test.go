@@ -65,7 +65,7 @@ func TestAcceptableIntention(t *testing.T) {
 }
 
 func TestEveryLanguageHasAnIntentionForm(t *testing.T) {
-	for _, language := range []string{"de", "en", "es", "fr", "id", "it", "nl", "pt"} {
+	for _, language := range []string{"de", "en", "es", "fil", "fr", "id", "it", "nl", "pt"} {
 		if _, ok := intentionOpenings[language]; !ok || languageNames[language] == "" {
 			t.Errorf("no intention form for %s", language)
 		}
@@ -122,6 +122,7 @@ func TestFailedRefreshKeepsEarlierIntentions(t *testing.T) {
 	server := httptest.NewServer(handler)
 	defer server.Close()
 	t.Setenv("QWEN_BASE_URL", server.URL)
+	t.Setenv("ANTHROPIC_API_KEY", "")
 	dir := t.TempDir()
 	feeds := filepath.Join(dir, "feeds.json")
 	config := fmt.Sprintf(`{"global":{"en":[{"outlet":"World","url":"%[1]s/global"}]},"regional":{"nz":[{"outlet":"Home","url":"%[1]s/regional"}]}}`, server.URL)

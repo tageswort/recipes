@@ -8,7 +8,8 @@
     "it": [{ "outlet": "Vatican News", "url": "https://www.vaticannews.va/it.rss.xml" }],
     "pt": [{ "outlet": "Vatican News", "url": "https://www.vaticannews.va/pt.rss.xml" }],
     "id": [{ "outlet": "Vatican News", "url": "https://www.vaticannews.va/id.rss.xml" }],
-    "nl": [{ "outlet": "Vatican News", "url": "https://www.vaticannews.va/en.rss.xml" }]
+    "nl": [{ "outlet": "Vatican News", "url": "https://www.vaticannews.va/en.rss.xml" }],
+    "fil": [{ "outlet": "Vatican News", "url": "https://www.vaticannews.va/en.rss.xml" }]
   },
   "regional": {
     "nz": [{ "outlet": "RNZ", "url": "https://www.rnz.co.nz/rss/national.xml" }],
