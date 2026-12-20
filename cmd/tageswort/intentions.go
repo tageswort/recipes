@@ -274,7 +274,8 @@ func runIntentions(target intentionTarget) error {
 			} else if errors.Is(worldErr, errNoDraft) || errors.Is(needsErr, errNoDraft) {
 				failures = append(failures, fmt.Errorf("%s in %s: %w", calendar, language, errNoDraft))
 			}
-			if len(result.World)+len(result.Needs) == 0 {
+			// An empty file replaces an earlier one, or drafts that may no longer stay would remain public.
+			if len(result.World)+len(result.Needs) == 0 && !hasIntentions(target.dir, result) {
 				continue
 			}
 			if err := writeIntentions(target.dir, result); err != nil {
@@ -319,10 +320,20 @@ func (result *intentionFile) settle(name string, drafts *[]intention, earlier []
 	result.Sections[name] = note
 }
 
+func intentionPath(dir string, like intentionFile) string {
+	return filepath.Join(dir, like.Calendar, like.Language, like.Date+".json")
+}
+
+// hasIntentions tells whether there is a published file for the same Sunday, calendar, and language.
+func hasIntentions(dir string, like intentionFile) bool {
+	_, err := os.Stat(intentionPath(dir, like))
+	return err == nil
+}
+
 // readIntentions returns the published file for the same Sunday, calendar, and language, if there is one.
 func readIntentions(dir string, like intentionFile) intentionFile {
 	var previous intentionFile
-	content, err := os.ReadFile(filepath.Join(dir, like.Calendar, like.Language, like.Date+".json"))
+	content, err := os.ReadFile(intentionPath(dir, like))
 	if err != nil || json.Unmarshal(content, &previous) != nil || previous.Format != intentionFormat || previous.Date != like.Date {
 		return intentionFile{}
 	}

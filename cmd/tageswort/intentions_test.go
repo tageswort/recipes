@@ -190,6 +190,40 @@ func TestOnlyAcceptedDraftsArePublished(t *testing.T) {
 	}
 }
 
+// A file from before the check held drafts that may not stay. When a run has nothing to put
+// in their place, the file must not stay public as it was.
+func TestUncheckedDraftsAreWithdrawn(t *testing.T) {
+	for name, handler := range map[string]*newsServer{
+		"every new draft is rejected": {category: "disaster", verdicts: map[string]string{"world": "saints", "needs": "person"}},
+		"the check fails":             {category: "disaster"},
+	} {
+		run, read, dir := newsRun(t, handler)
+		like := read()
+		if like.Calendar != "" {
+			t.Fatalf("expected no file yet, got %+v", like)
+		}
+		sunday := time.Now()
+		for sunday.Weekday() != time.Sunday {
+			sunday = sunday.AddDate(0, 0, 1)
+		}
+		date := sunday.Format(time.DateOnly)
+		path := filepath.Join(dir, "nz", "en", date+".json")
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		old := fmt.Sprintf(`{"format":"tageswort.intentions/1","date":%q,"calendar":"nz","language":"en",
+"world":[{"text":"An old prayer that nobody checked.","source":{"outlet":"Old","title":"Old","url":"https://example.org/old"}}],"needs":[],
+"sections":{"world":{"outcome":"new","generated":"2026-12-18T00:00:00Z"}}}`, date)
+		if err := os.WriteFile(path, []byte(old), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		run()
+		if content, err := os.ReadFile(path); err != nil || strings.Contains(string(content), "nobody checked") {
+			t.Errorf("%s: the old prayer is still public: %s %v", name, content, err)
+		}
+	}
+}
+
 func TestDraftsWithoutAVerdictAreNotPublished(t *testing.T) {
 	handler := &newsServer{category: "disaster"}
 	run, read, dir := newsRun(t, handler)

@@ -26,6 +26,11 @@ func TestSensitiveNews(t *testing.T) {
 		"Der Friedensprozess im Südsudan":                                                      false,
 		"Rumah sakit Katolik merawat korban banjir":                                            false,
 		"Therapeutic care for children in Ukraine":                                             false,
+		"Pelas pessoas que sofrem com a violência, para que encontrem paz.":                    false,
+		"Per le donne malate, perché l’aiuto alleggerisca la loro fatica.":                     false,
+		"Condamné pour viol":                                                                   true,
+		"Le viol comme arme de guerre":                                                         true,
+		"High Court: family wins":                                                              true,
 	} {
 		if isSensitive(text) != expected {
 			t.Errorf("%q: expected %v", text, expected)
