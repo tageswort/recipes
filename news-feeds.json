@@ -1,5 +1,5 @@
 {
-  "comment": "Feeds for news-based prayer intentions. Global feeds are chosen by language, regional feeds by calendar. All are Catholic outlets. Only titles and summaries reach the model.",
+  "comment": "Feeds for news-based prayer intentions. Global feeds are chosen by language, regional feeds by calendar. All are Catholic outlets. The sources page of the website (public/sources/index.html) names them, so change it, too. Only titles and summaries reach the model.",
   "global": {
     "en": [{ "outlet": "Vatican News", "url": "https://www.vaticannews.va/en.rss.xml" }],
     "de": [{ "outlet": "Vatican News", "url": "https://www.vaticannews.va/de.rss.xml" }],
