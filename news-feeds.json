@@ -1,5 +1,5 @@
 {
-  "comment": "Feeds for news-based prayer intentions. Global feeds are chosen by language, regional feeds by calendar. Only titles and summaries reach the model.",
+  "comment": "Feeds for news-based prayer intentions. Global feeds are chosen by language, regional feeds by calendar. All are Catholic outlets. Only titles and summaries reach the model.",
   "global": {
     "en": [{ "outlet": "Vatican News", "url": "https://www.vaticannews.va/en.rss.xml" }],
     "de": [{ "outlet": "Vatican News", "url": "https://www.vaticannews.va/de.rss.xml" }],
@@ -12,24 +12,24 @@
     "fil": [{ "outlet": "Vatican News", "url": "https://www.vaticannews.va/en.rss.xml" }]
   },
   "regional": {
-    "nz": [{ "outlet": "RNZ", "url": "https://www.rnz.co.nz/rss/national.xml" }],
-    "au": [{ "outlet": "ABC News", "url": "https://www.abc.net.au/news/feed/51120/rss.xml" }],
-    "us": [{ "outlet": "NPR", "url": "https://feeds.npr.org/1001/rss.xml" }],
-    "us-ascension-thursday": [{ "outlet": "NPR", "url": "https://feeds.npr.org/1001/rss.xml" }],
-    "ca": [{ "outlet": "CBC News", "url": "https://www.cbc.ca/webfeed/rss/rss-canada" }],
-    "gb-england-wales": [{ "outlet": "BBC News", "url": "https://feeds.bbci.co.uk/news/uk/rss.xml" }],
-    "ie": [{ "outlet": "RTÉ News", "url": "https://www.rte.ie/feeds/rss/?index=/news/" }],
+    "nz": [{ "outlet": "Catholic Diocese of Auckland", "url": "https://www.aucklandcatholic.org.nz/feed/" }],
+    "au": [{ "outlet": "CathNews", "url": "https://cathnews.com/feed/" }, { "outlet": "The Catholic Weekly", "url": "https://www.catholicweekly.com.au/feed/" }],
+    "us": [{ "outlet": "OSV News", "url": "https://www.osvnews.com/feed/" }],
+    "us-ascension-thursday": [{ "outlet": "OSV News", "url": "https://www.osvnews.com/feed/" }],
+    "ca": [{ "outlet": "The B.C. Catholic", "url": "https://bccatholic.ca/rss" }],
+    "gb-england-wales": [{ "outlet": "Catholic Bishops’ Conference of England and Wales", "url": "https://www.cbcew.org.uk/feed/" }],
+    "ie": [{ "outlet": "Irish Catholic Bishops’ Conference", "url": "https://www.catholicbishops.ie/feed/" }, { "outlet": "The Irish Catholic", "url": "https://www.irishcatholic.com/feed/" }],
     "ph": [{ "outlet": "CBCP News", "url": "https://www.cbcpnews.net/cbcpnews/feed/" }],
-    "de": [{ "outlet": "tagesschau", "url": "https://www.tagesschau.de/index~rss2.xml" }],
-    "at": [{ "outlet": "ORF", "url": "https://rss.orf.at/news.xml" }],
-    "be": [{ "outlet": "VRT NWS", "url": "https://www.vrt.be/vrtnws/nl.rss.articles.xml" }, { "outlet": "Cathobel", "url": "https://www.cathobel.be/feed/" }],
-    "nl": [{ "outlet": "NOS", "url": "https://feeds.nos.nl/nosnieuwsalgemeen" }],
-    "fr": [{ "outlet": "franceinfo", "url": "https://www.francetvinfo.fr/titres.rss" }],
-    "es": [{ "outlet": "RTVE", "url": "https://www.rtve.es/rss/temas_noticias.xml" }],
-    "pt": [{ "outlet": "RTP", "url": "https://www.rtp.pt/noticias/rss" }],
-    "it": [{ "outlet": "ANSA", "url": "https://www.ansa.it/sito/ansait_rss.xml" }],
-    "br": [{ "outlet": "Agência Brasil", "url": "https://agenciabrasil.ebc.com.br/rss/ultimasnoticias/feed.xml" }],
-    "mx": [{ "outlet": "La Jornada", "url": "https://www.jornada.com.mx/rss/edicion.xml" }],
-    "id": [{ "outlet": "Antara", "url": "https://www.antaranews.com/rss/terkini.xml" }]
+    "de": [{ "outlet": "DOMRADIO.DE", "url": "https://www.domradio.de/rss.xml" }],
+    "at": [{ "outlet": "meinekirchenzeitung.at", "url": "https://www.meinekirchenzeitung.at/rss" }],
+    "be": [{ "outlet": "Cathobel", "url": "https://www.cathobel.be/feed/" }],
+    "nl": [{ "outlet": "rkkerk.nl", "url": "https://www.rkkerk.nl/feed/" }, { "outlet": "Katholiek Nieuwsblad", "url": "https://www.kn.nl/feed/" }],
+    "fr": [{ "outlet": "Église catholique en France", "url": "https://eglise.catholique.fr/feed/" }, { "outlet": "La Croix", "url": "https://www.la-croix.com/RSS" }],
+    "es": [{ "outlet": "Conferencia Episcopal Española", "url": "https://www.conferenciaepiscopal.es/feed/" }, { "outlet": "Alfa y Omega", "url": "https://alfayomega.es/feed/" }],
+    "pt": [{ "outlet": "Cáritas Portuguesa", "url": "https://caritas.pt/feed/" }],
+    "it": [{ "outlet": "SIR", "url": "https://www.agensir.it/feed/" }],
+    "br": [{ "outlet": "CNBB", "url": "https://www.cnbb.org.br/feed/" }],
+    "mx": [{ "outlet": "Desde la fe", "url": "https://desdelafe.mx/feed/" }, { "outlet": "Conferencia del Episcopado Mexicano", "url": "https://cem.org.mx/feed/" }],
+    "id": [{ "outlet": "Mirifica", "url": "https://www.mirifica.net/feed/" }, { "outlet": "HIDUP", "url": "https://www.hidupkatolik.com/feed" }]
   }
 }
