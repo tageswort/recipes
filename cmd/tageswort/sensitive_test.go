@@ -51,7 +51,7 @@ func TestSensitiveDraftOfAnEarlierRunIsNotKept(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(dir, "us", "en"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	content := `{"format":"tageswort.intentions/1","date":"2026-12-20","calendar":"us","language":"en",
+	content := `{"format":"tageswort.intentions/1","date":"2026-12-20","calendar":"us","language":"en","sections":{"world":{"checked":true},"needs":{"checked":true}},
 "world":[{"text":"For displaced people in Gaza, that they may find shelter.","source":{"outlet":"World","title":"Winter storms","url":"https://example.org/storms"}}],
 "needs":[{"text":"For those who wait for news from their doctor, that they may find care.","source":{"outlet":"Home","title":"Most want to know","url":"https://example.org/2026/abortion-mifepristone"}}]}`
 	if err := os.WriteFile(filepath.Join(dir, "us", "en", "2026-12-20.json"), []byte(content), 0o644); err != nil {

@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -76,6 +77,9 @@ func TestEveryLanguageHasAnIntentionForm(t *testing.T) {
 type newsServer struct {
 	brokenFeed, badDrafts bool
 	category              string
+	// What the check answers for each section: a reason, or nothing for no answer at all.
+	verdicts map[string]string
+	asked    int
 }
 
 func (server *newsServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -86,6 +90,10 @@ func (server *newsServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		fmt.Fprintf(w, `<rss version="2.0"><channel><item><title>Flood %s</title><link>https://example.org%s</link><pubDate>%s</pubDate></item></channel></rss>`,
 			r.URL.Path, r.URL.Path, time.Now().Format(time.RFC1123Z))
+		return
+	}
+	if r.URL.Path == "/v1/messages" {
+		server.check(w, r)
 		return
 	}
 	var request struct {
@@ -117,13 +125,37 @@ func (server *newsServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(map[string]any{"choices": []map[string]any{{"finish_reason": "stop", "message": map[string]string{"content": string(content)}}}})
 }
 
-func TestFailedRefreshKeepsEarlierIntentions(t *testing.T) {
-	handler := &newsServer{category: "disaster"}
+// check answers as the hosted model that reads the drafts.
+func (server *newsServer) check(w http.ResponseWriter, r *http.Request) {
+	server.asked++
+	if server.verdicts == nil {
+		http.Error(w, `{"type":"error","error":{"type":"invalid_request_error","message":"no credit"}}`, http.StatusBadRequest)
+		return
+	}
+	body, _ := io.ReadAll(r.Body)
+	verdicts := []map[string]string{}
+	for section, reason := range server.verdicts {
+		if strings.Contains(string(body), section+"1") {
+			verdicts = append(verdicts, map[string]string{"id": section + "1", "reason": reason, "why": "Because."})
+		}
+	}
+	answer, _ := json.Marshal(map[string]any{"verdicts": verdicts})
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]any{"id": "msg_1", "type": "message", "role": "assistant", "model": "claude-haiku-5-5", "stop_reason": "end_turn",
+		"content": []map[string]string{{"type": "text", "text": string(answer)}}, "usage": map[string]int{"input_tokens": 1, "output_tokens": 1}})
+}
+
+var bothAccepted = map[string]string{"world": "none", "needs": "none"}
+
+// newsRun publishes the intentions of one calendar and language with a stand-in for feeds and models.
+func newsRun(t *testing.T, handler *newsServer) (run func() error, read func() intentionFile, dir string) {
+	t.Helper()
 	server := httptest.NewServer(handler)
-	defer server.Close()
+	t.Cleanup(server.Close)
 	t.Setenv("QWEN_BASE_URL", server.URL)
-	t.Setenv("ANTHROPIC_API_KEY", "")
-	dir := t.TempDir()
+	t.Setenv("ANTHROPIC_BASE_URL", server.URL)
+	t.Setenv("ANTHROPIC_API_KEY", "test-key")
+	dir = t.TempDir()
 	feeds := filepath.Join(dir, "feeds.json")
 	config := fmt.Sprintf(`{"global":{"en":[{"outlet":"World","url":"%[1]s/global"}]},"regional":{"nz":[{"outlet":"Home","url":"%[1]s/regional"}]}}`, server.URL)
 	if err := os.WriteFile(feeds, []byte(config), 0o644); err != nil {
@@ -134,11 +166,54 @@ func TestFailedRefreshKeepsEarlierIntentions(t *testing.T) {
 		sunday = sunday.AddDate(0, 0, 1)
 	}
 	target := intentionTarget{dir: dir, date: sunday.Format(time.DateOnly), feeds: feeds}
-	read := func() intentionFile {
-		return readIntentions(dir, intentionFile{Calendar: "nz", Language: "en", Date: target.date})
+	like := intentionFile{Calendar: "nz", Language: "en", Date: target.date}
+	return func() error { return runIntentions(target) }, func() intentionFile { return readIntentions(dir, like) }, dir
+}
+
+func TestOnlyAcceptedDraftsArePublished(t *testing.T) {
+	handler := &newsServer{category: "disaster", verdicts: map[string]string{"world": "none", "needs": "saints"}}
+	run, read, _ := newsRun(t, handler)
+	if err := run(); err != nil {
+		t.Errorf("a rejected draft isn't a failure: %v", err)
+	}
+	if got := read(); len(got.World) != 1 || len(got.Needs) != 0 || got.Sections["needs"].Outcome != outcomeRefused || !got.Sections["world"].Checked {
+		t.Errorf("got %+v", got)
 	}
 
-	if err := runIntentions(target); err != nil {
+	// Later news brings nothing better, so the accepted draft stays.
+	handler.verdicts = map[string]string{"world": "report", "needs": "none"}
+	if err := run(); err != nil {
+		t.Error(err)
+	}
+	if got := read(); len(got.World) != 1 || got.Sections["world"].Outcome != outcomeEarlier || len(got.Needs) != 1 || got.Sections["needs"].Outcome != outcomeNew {
+		t.Errorf("got %+v", got)
+	}
+}
+
+func TestDraftsWithoutAVerdictAreNotPublished(t *testing.T) {
+	handler := &newsServer{category: "disaster"}
+	run, read, dir := newsRun(t, handler)
+	if err := run(); err == nil || !strings.Contains(err.Error(), "check") {
+		t.Errorf("the failed check wasn't reported: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "nz")); !os.IsNotExist(err) {
+		t.Error("a file was published without the check")
+	}
+	// The check answers for one draft and forgets the other.
+	handler.verdicts = map[string]string{"world": "none"}
+	if err := run(); err != nil {
+		t.Error(err)
+	}
+	if got := read(); len(got.World) != 1 || len(got.Needs) != 0 {
+		t.Errorf("got %+v", got)
+	}
+}
+
+func TestFailedRefreshKeepsEarlierIntentions(t *testing.T) {
+	handler := &newsServer{category: "disaster", verdicts: bothAccepted}
+	run, read, dir := newsRun(t, handler)
+
+	if err := run(); err != nil {
 		t.Fatal(err)
 	}
 	first := read()
@@ -147,7 +222,7 @@ func TestFailedRefreshKeepsEarlierIntentions(t *testing.T) {
 	}
 
 	handler.brokenFeed = true
-	if err := runIntentions(target); err == nil || !strings.Contains(err.Error(), "no feed could be read") {
+	if err := run(); err == nil || !strings.Contains(err.Error(), "no feed could be read") {
 		t.Errorf("the failed feed wasn't reported: %v", err)
 	}
 	if kept := read(); len(kept.Needs) != 1 || kept.Sections["needs"].Outcome != outcomeKept || kept.Sections["needs"].Generated != first.Generated || kept.Sections["world"].Outcome != outcomeNew {
@@ -155,7 +230,7 @@ func TestFailedRefreshKeepsEarlierIntentions(t *testing.T) {
 	}
 
 	handler.brokenFeed, handler.badDrafts = false, true
-	if err := runIntentions(target); err == nil {
+	if err := run(); err == nil {
 		t.Error("rejected drafts weren't reported")
 	}
 	if kept := read(); len(kept.World) != 1 || len(kept.Needs) != 1 {
@@ -164,16 +239,16 @@ func TestFailedRefreshKeepsEarlierIntentions(t *testing.T) {
 
 	// News that holds nothing to pray for isn't a failure, and the earlier draft stays with its time.
 	handler.badDrafts, handler.category = false, "sport"
-	if err := runIntentions(target); err != nil {
+	if err := run(); err != nil {
 		t.Error(err)
 	}
-	if earlier := read(); len(earlier.Needs) != 1 || earlier.Sections["needs"] != (sectionNote{Outcome: outcomeEarlier, Generated: first.Sections["needs"].Generated}) {
+	if earlier := read(); len(earlier.Needs) != 1 || earlier.Sections["needs"] != (sectionNote{Outcome: outcomeEarlier, Generated: first.Sections["needs"].Generated, Checked: true}) {
 		t.Errorf("got %+v", earlier)
 	}
 	if err := os.RemoveAll(filepath.Join(dir, "nz")); err != nil {
 		t.Fatal(err)
 	}
-	if err := runIntentions(target); err != nil {
+	if err := run(); err != nil {
 		t.Error(err)
 	}
 	if empty := read(); len(empty.Needs) != 0 || len(empty.World) != 1 || empty.Sections["needs"].Outcome != outcomeNothing {

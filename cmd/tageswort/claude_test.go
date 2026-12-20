@@ -7,10 +7,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 )
 
 func TestHostedModelWritesIntentions(t *testing.T) {
@@ -67,32 +65,22 @@ func TestLocalModelKeepsItsLanguages(t *testing.T) {
 	defer server.Close()
 	t.Setenv("ANTHROPIC_BASE_URL", server.URL)
 	t.Setenv("QWEN_BASE_URL", server.URL)
-	for _, key := range []string{"test-key", ""} {
-		t.Setenv("ANTHROPIC_API_KEY", key)
-		for _, language := range []string{"de", "en", "es", "fr", "id", "it", "nl", "pt"} {
-			expected := "/v1/chat/completions"
-			if key != "" && (language == "es" || language == "it" || language == "nl") {
-				expected = "/v1/messages"
-			}
-			if draftIntentions(language, []newsItem{{ID: "g1"}}, nil); asked != expected {
-				t.Errorf("%s with key %q went to %s", language, key, asked)
-			}
+	t.Setenv("ANTHROPIC_API_KEY", "test-key")
+	for language, expected := range map[string]string{
+		"de": "/v1/chat/completions", "en": "/v1/chat/completions", "fr": "/v1/chat/completions", "id": "/v1/chat/completions", "pt": "/v1/chat/completions",
+		"es": "/v1/messages", "fil": "/v1/messages", "it": "/v1/messages", "nl": "/v1/messages",
+	} {
+		if draftIntentions(language, []newsItem{{ID: "g1"}}, nil); asked != expected {
+			t.Errorf("%s went to %s", language, asked)
 		}
 	}
 }
 
-func TestTagalogNeedsTheHostedModel(t *testing.T) {
+func TestNothingIsPublishedWithoutTheCheck(t *testing.T) {
 	t.Setenv("ANTHROPIC_API_KEY", "")
 	dir := t.TempDir()
-	feeds := filepath.Join(dir, "feeds.json")
-	if err := os.WriteFile(feeds, []byte(`{"global":{"fil":[{"outlet":"World","url":"http://127.0.0.1:1/"}]},"regional":{}}`), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	sunday := time.Now()
-	for sunday.Weekday() != time.Sunday {
-		sunday = sunday.AddDate(0, 0, 1)
-	}
-	if err := runIntentions(intentionTarget{dir: dir, date: sunday.Format(time.DateOnly), feeds: feeds}); err != nil {
-		t.Errorf("without a key the language is left out, not a failure: %v", err)
+	err := runIntentions(intentionTarget{dir: dir, date: "2026-12-27", feeds: "../../news-feeds.json"})
+	if entries, _ := os.ReadDir(dir); err == nil || !strings.Contains(err.Error(), "ANTHROPIC_API_KEY") || len(entries) != 0 {
+		t.Errorf("expected an error and no files, got %v and %v", err, entries)
 	}
 }
