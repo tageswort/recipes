@@ -12,7 +12,7 @@ import (
 // The local model writes the intentions wherever it does so well. In these languages it made
 // mistakes of meaning, mixed in another language, or wrote nonsense, so the hosted model that
 // also checks every draft writes them.
-var claudeLanguages = []string{"es", "fil", "it", "nl"}
+var claudeLanguages = []string{"de", "es", "fil", "it", "nl"}
 
 // completeClaude asks for JSON in the given schema. Counts and lengths aren't part of
 // the schemas the service accepts, so the prompt states them and the caller checks them.
