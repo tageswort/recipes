@@ -67,8 +67,8 @@ func TestLocalModelKeepsItsLanguages(t *testing.T) {
 	t.Setenv("QWEN_BASE_URL", server.URL)
 	t.Setenv("ANTHROPIC_API_KEY", "test-key")
 	for language, expected := range map[string]string{
-		"en": "/v1/chat/completions", "fr": "/v1/chat/completions", "id": "/v1/chat/completions", "pt": "/v1/chat/completions",
-		"de": "/v1/messages", "es": "/v1/messages", "fil": "/v1/messages", "it": "/v1/messages", "nl": "/v1/messages",
+		"en": "/v1/chat/completions", "id": "/v1/chat/completions",
+		"de": "/v1/messages", "es": "/v1/messages", "fil": "/v1/messages", "fr": "/v1/messages", "it": "/v1/messages", "nl": "/v1/messages", "pt": "/v1/messages",
 	} {
 		if draftIntentions(language, []newsItem{{ID: "g1"}}, nil); asked != expected {
 			t.Errorf("%s went to %s", language, asked)
